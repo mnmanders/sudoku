@@ -6,6 +6,8 @@ through a free Supabase account. It works without an account too: everything is 
 - **Teaching hints.** Hint explains the next logical step instead of just filling in a square, for example
   "7 can only go in one spot in this box". It highlights the squares involved, and **Fill in** (or pressing Hint
   again) places the number. If a wrong number is on the board, the hint points it out first.
+- **Backgrounds.** The palette button in the header picks one of 6 colours (each with a dark-mode version)
+  and 5 patterns (grid, dots, lined, diagonal, plain). The choice is saved on each device.
 - **Works offline.** After one visit, the app (including the Home Screen version) opens with no connection.
   Puzzles solved offline sync when the device is back online.
 

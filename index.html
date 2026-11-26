@@ -15,6 +15,43 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#e9eef1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#12171c" media="(prefers-color-scheme: dark)">
+<script>
+// Background colour + pattern. Runs before the page draws so a saved choice never flashes the default first.
+// Each colour has a light and a dark version: [page colour, pattern line colour].
+(function () {
+  var KEY = "pencil-sudoku-bg-v1";
+  var COLORS = {
+    slate:    { name: "Slate",    l: ["#e9eef1", "#c3ced6"], d: ["#12171c", "#2c3742"] },
+    cream:    { name: "Cream",    l: ["#f6f0e1", "#e0d3b3"], d: ["#231d12", "#4d412a"] },
+    mint:     { name: "Mint",     l: ["#e2f1e9", "#b9d9c7"], d: ["#0f2119", "#2a4a3a"] },
+    sky:      { name: "Sky",      l: ["#e2edf9", "#b8cfea"], d: ["#0e1a2c", "#2b4466"] },
+    lavender: { name: "Lavender", l: ["#ece7f6", "#cfc4e8"], d: ["#1d172b", "#40355c"] },
+    blush:    { name: "Blush",    l: ["#f7e5e8", "#e6c1c7"], d: ["#27151a", "#52323a"] }
+  };
+  var PATTERNS = { grid: "Grid", dots: "Dots", lines: "Lined", diag: "Diagonal", plain: "Plain" };
+  var mq = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function read() {
+    var o = {};
+    try { o = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+    return { color: COLORS[o.color] ? o.color : "slate", pattern: PATTERNS[o.pattern] ? o.pattern : "grid" };
+  }
+  function dark() { var t = document.documentElement.getAttribute("data-theme"); return t ? t === "dark" : !!(mq && mq.matches); }
+  function apply() {
+    var s = read(), v = dark() ? COLORS[s.color].d : COLORS[s.color].l, r = document.documentElement;
+    r.setAttribute("data-pat", s.pattern);
+    r.style.setProperty("--paper", v[0]);
+    r.style.setProperty("--patline", v[1]);
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    for (var i = 0; i < metas.length; i++) metas[i].setAttribute("content", v[0]);
+  }
+  if (mq) { if (mq.addEventListener) mq.addEventListener("change", apply); else if (mq.addListener) mq.addListener(apply); }
+  window.__bg = {
+    COLORS: COLORS, PATTERNS: PATTERNS, get: read, dark: dark,
+    set: function (o) { var s = read(); for (var k in o) s[k] = o[k]; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} apply(); }
+  };
+  apply();
+})();
+</script>
 <!-- Account sync: config.js holds your Supabase project URL + public key; the library loads async so the game never waits on it -->
 <script src="config.js"></script>
 <script id="sbjs" async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -50,7 +87,7 @@ html{-webkit-text-size-adjust:100%; text-size-adjust:100%}
 body{
   margin:0; min-height:100vh;
   background:var(--paper); color:var(--ink); font-family:var(--f-body); font-size:15px;
-  background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);
+  background-image:linear-gradient(var(--patline, var(--line)) 1px,transparent 1px),linear-gradient(90deg,var(--patline, var(--line)) 1px,transparent 1px);
   background-size:24px 24px; background-position:-1px -1px;
   background-attachment:fixed;
 }
@@ -68,6 +105,33 @@ header{display:grid; gap:10px}
 .top{display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap}
 h1{font-family:var(--f-display); font-weight:800; font-size:clamp(28px,6vw,40px); letter-spacing:-.02em; margin:0; line-height:1}
 h1 span{font-family:var(--f-pencil); font-weight:700; color:var(--pencil); font-size:.8em; letter-spacing:0; margin-left:4px}
+/* Background patterns (graph paper is the default on body above) */
+:root[data-pat="dots"] body{background-image:radial-gradient(circle, var(--patline, var(--line)) 1.4px, transparent 1.9px); background-size:20px 20px; background-position:0 0}
+:root[data-pat="lines"] body{background-image:linear-gradient(var(--patline, var(--line)) 1px, transparent 1px); background-size:100% 28px; background-position:0 -1px}
+:root[data-pat="diag"] body{background-image:repeating-linear-gradient(45deg, var(--patline, var(--line)) 0 1px, transparent 1px 16px); background-size:auto; background-position:0 0}
+:root[data-pat="plain"] body{background-image:none}
+.hbtns{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.iconbtn{
+  display:inline-grid; place-items:center; width:36px; height:36px; flex:none; padding:0; cursor:pointer;
+  border:1.5px solid var(--btnline); background:var(--btn); color:var(--pencil); border-radius:999px;
+}
+.iconbtn svg{width:19px; height:19px; stroke:currentColor; fill:none; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round}
+/* Background picker */
+.bgsec{display:grid; gap:8px}
+.swatches{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px}
+.pats{display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px}
+.swatches button, .pats button{
+  display:grid; justify-items:center; gap:6px; padding:8px 4px; min-width:0; cursor:pointer;
+  border:1.5px solid var(--btnline); background:var(--cell); color:var(--ink); border-radius:10px; font:600 12.5px var(--f-body);
+}
+.swatches button[aria-pressed="true"], .pats button[aria-pressed="true"]{border-color:var(--pencil); box-shadow:0 0 0 2px var(--pencil)}
+.swatches i{width:34px; height:34px; border-radius:50%; border:4px solid var(--btnline)}
+.pats i{width:100%; aspect-ratio:1; max-width:48px; border-radius:6px; border:1.5px solid var(--btnline); background-color:var(--paper)}
+.pats span{font-size:11.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%}
+.pv-grid{background-image:linear-gradient(var(--patline, var(--line)) 1px,transparent 1px),linear-gradient(90deg,var(--patline, var(--line)) 1px,transparent 1px); background-size:10px 10px}
+.pv-dots{background-image:radial-gradient(circle, var(--patline, var(--line)) 1.2px, transparent 1.7px); background-size:9px 9px}
+.pv-lines{background-image:linear-gradient(var(--patline, var(--line)) 1px, transparent 1px); background-size:100% 11px}
+.pv-diag{background-image:repeating-linear-gradient(45deg, var(--patline, var(--line)) 0 1px, transparent 1px 8px)}
 .who{
   display:inline-flex; align-items:center; gap:7px; max-width:100%;
   border:1.5px solid var(--btnline); background:var(--btn); color:var(--ink);
@@ -315,10 +379,15 @@ td .dim, td.dim{color:var(--muted)}
   <header>
     <div class="top">
       <h1>Sudoku <span>in pencil</span></h1>
+      <div class="hbtns">
+      <button class="iconbtn" id="bgBtn" type="button" title="Background" aria-label="Change background">
+        <svg viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4 4h-2.2a1.8 1.8 0 0 0-1.3 3.1A1.6 1.6 0 0 1 12 22Z"/><circle cx="7.5" cy="10.5" r="1.2"/><circle cx="12" cy="7" r="1.2"/><circle cx="16.5" cy="10.5" r="1.2"/></svg>
+      </button>
       <button class="who" id="who" type="button" title="Switch player" hidden>
         <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
         <b id="whoName"></b><span>Switch</span>
       </button>
+      </div>
     </div>
     <div class="meta" aria-live="off">
       <div>Level <b id="level">Medium</b></div>
@@ -435,6 +504,22 @@ td .dim, td.dim{color:var(--muted)}
       <button class="btn" id="pgo" type="submit">Start playing</button>
     </div>
   </form>
+</div>
+
+<div class="modal" id="bgmodal" hidden role="dialog" aria-modal="true" aria-labelledby="bgTitle">
+  <div class="card">
+    <h2 id="bgTitle">Background</h2>
+    <div class="bgsec">
+      <div class="label">Colour</div>
+      <div class="swatches" id="bgColors" role="group" aria-label="Background colour"></div>
+    </div>
+    <div class="bgsec">
+      <div class="label">Pattern</div>
+      <div class="pats" id="bgPats" role="group" aria-label="Background pattern"></div>
+    </div>
+    <p class="acctnote">Saved on this device. Changes show straight away.</p>
+    <div class="mrow"><button class="btn" id="bgDone" type="button">Done</button></div>
+  </div>
 </div>
 
 <div class="modal" id="amodal" hidden role="dialog" aria-modal="true" aria-labelledby="aTitle">
@@ -709,7 +794,24 @@ function place(i, d, changes) {
   if (d) for (const j of PEERS[i]) if (S.notes[j] & (1 << d)) { changes.push({ i: j, v: S.values[j], n: S.notes[j] }); S.notes[j] &= ~(1 << d); }
 }
 
-const modalOpen = () => !$("modal").hidden || !$("pmodal").hidden || !$("amodal").hidden;
+const modalOpen = () => !$("modal").hidden || !$("pmodal").hidden || !$("amodal").hidden || !$("bgmodal").hidden;
+
+// Background picker (colours/patterns and saving live in the head script: window.__bg)
+function renderBg() {
+  const B = window.__bg; if (!B) return;
+  const cur = B.get(), mode = B.dark() ? "d" : "l";
+  $("bgColors").innerHTML = Object.entries(B.COLORS).map(([k, c]) =>
+    `<button type="button" data-c="${k}" aria-pressed="${cur.color === k}"><i style="background:${c[mode][0]};border-color:${c[mode][1]}"></i>${c.name}</button>`).join("");
+  $("bgPats").innerHTML = Object.entries(B.PATTERNS).map(([k, name]) =>
+    `<button type="button" data-p="${k}" aria-pressed="${cur.pattern === k}"><i class="pv-${k}"></i><span>${name}</span></button>`).join("");
+}
+function openBg() { if (!window.__bg) return; renderBg(); $("bgmodal").hidden = false; setTimeout(() => $("bgColors").querySelector('[aria-pressed="true"]').focus(), 30); }
+function closeBg() { $("bgmodal").hidden = true; $("bgBtn").focus({ preventScroll: true }); }
+$("bgBtn").onclick = openBg;
+$("bgDone").onclick = closeBg;
+$("bgmodal").addEventListener("pointerdown", e => { if (e.target === $("bgmodal")) closeBg(); });
+$("bgColors").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; window.__bg.set({ color: b.dataset.c }); renderBg(); $("bgColors").querySelector(`[data-c="${b.dataset.c}"]`).focus(); });
+$("bgPats").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; window.__bg.set({ pattern: b.dataset.p }); renderBg(); $("bgPats").querySelector(`[data-p="${b.dataset.p}"]`).focus(); });
 const blocked = () => busy || !S || !player || S.done || modalOpen();
 
 function input(d) {
@@ -1085,6 +1187,7 @@ $("diff").addEventListener("click", e => {
 
 document.addEventListener("keydown", e => {
   const k = e.key;
+  if (!$("bgmodal").hidden) { if (k === "Escape") { e.preventDefault(); closeBg(); } return; }
   if (!$("amodal").hidden) { if (k === "Escape") { e.preventDefault(); closeAcct(); } return; }
   if (!$("pmodal").hidden) { if (k === "Escape") { e.preventDefault(); closePlayer(); } return; }
   if (!$("modal").hidden) {
