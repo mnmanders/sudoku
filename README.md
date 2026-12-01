@@ -5,7 +5,9 @@ through a free Supabase account. It works without an account too: everything is 
 
 - **Teaching hints.** Hint explains the next logical step instead of just filling in a square, for example
   "7 can only go in one spot in this box". It highlights the squares involved, and **Fill in** (or pressing Hint
-  again) places the number. If a wrong number is on the board, the hint points it out first.
+  again) places the number. If a wrong number is on the board, the hint points it out first. It names the technique
+  (naked pair, hidden triple, X-wing, XY-wing, swordfish…), and when no pattern applies it shows a "what if" chain:
+  try one option and follow it until it breaks, which proves the other option is right.
 - **Backgrounds.** The palette button in the header picks one of 6 colours (each with a dark-mode version)
   and 5 patterns (grid, dots, lined, diagonal, plain). The choice is saved on each device.
 - **Works offline.** After one visit, the app (including the Home Screen version) opens with no connection.

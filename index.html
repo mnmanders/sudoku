@@ -243,6 +243,7 @@ h1 span{font-family:var(--f-pencil); font-weight:700; color:var(--pencil); font-
 .hintbox p{margin:0; line-height:1.5}
 .hintbox ol{margin:0; padding-left:20px; line-height:1.5; color:var(--muted); display:grid; gap:4px}
 .hintbox b{font-family:var(--f-given); font-weight:600}
+.hintbox .htech{font-weight:600; color:var(--ink)}
 .hrow{display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap}
 .label{font-size:11px; font-weight:600; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); margin-bottom:6px}
 .seg{display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); background:var(--chip); border-radius:8px; padding:3px; gap:3px}
@@ -854,8 +855,9 @@ function undo() {
 }
 
 // ---------- Teaching hints ----------
-// Finds the simplest next step from the current board and explains it, using the same techniques the grader
-// (rate) looks for: hidden singles, naked singles, pointing/claiming and naked pairs. This is a separate copy so
+// Finds the simplest next step from the current board and explains it: singles, pointing/claiming, naked and hidden
+// pairs and triples, X-wing, XY-wing and swordfish, then a "what if" contradiction chain when no pattern applies.
+// It started from the techniques the grader (rate) looks for. This is a separate copy so
 // the generator and grader stay untouched (puzzle codes depend on them).
 const BOXNAME = ["top-left", "top-middle", "top-right", "middle-left", "centre", "middle-right", "bottom-left", "bottom-middle", "bottom-right"];
 const TU = [];
@@ -883,38 +885,148 @@ function findSingle(vals, cand) {
   return hidden("box") || naked() || hidden("row") || hidden("column");
 }
 
+// Every way to pick n items from a list.
+function combos(a, n, start = 0, pick = [], out = []) {
+  if (pick.length === n) { out.push(pick.slice()); return out; }
+  for (let k = start; k < a.length; k++) { pick.push(a[k]); combos(a, n, k + 1, pick, out); pick.pop(); }
+  return out;
+}
+const orList = a => andList(a).replace(/ and ([^,]*)$/, " or $1");
+// A readable list of squares: "row 9, columns 6 and 7", "rows 1, 2 and 7 of column 8", or one by one.
+const cList = cs => {
+  if (cs.length < 2) return cs.map(cName).join("");
+  if (cs.every(i => row(i) === row(cs[0]))) return `row ${row(cs[0]) + 1}, columns ${andList(cs.map(i => col(i) + 1))}`;
+  if (cs.every(i => col(i) === col(cs[0]))) return `rows ${andList(cs.map(i => row(i) + 1))} of column ${col(cs[0]) + 1}`;
+  return cs.slice(0, -1).map(cName).join("; ") + " and " + cName(cs[cs.length - 1]);
+};
+const TECH = ["pointing", "naked pair", "hidden pair", "naked triple", "hidden triple", "X-wing", "XY-wing", "swordfish"];
+
+// Finds one elimination, trying techniques from easiest to hardest. Each result says which technique it is,
+// explains why it works in plain words, and lists the candidates it removes (rm).
 function findElim(cand) {
+  const take = gone => { for (const [j, mm] of gone) cand[j] &= ~mm; return gone; };
+
   // Pointing / claiming: a number confined to one line within a box (or one box within a line).
   for (const u of TU) for (let d = 1; d <= 9; d++) {
     const cs = u.cells.filter(i => cand[i] & (1 << d)); if (cs.length < 2) continue;
     for (const v of TU) if (v !== u && cs.every(i => v.cells.includes(i))) {
       const gone = v.cells.filter(j => !cs.includes(j) && cand[j] & (1 << d));
       if (!gone.length) continue;
-      for (const j of gone) cand[j] &= ~(1 << d);
-      const rm = gone.map(j => [j, 1 << d]);
       const text = v.kind === "box"
-        ? `In ${uName(u)}, ${N(d)} has to go inside ${uName(v)}, so no other square in that box can be ${N(d)}.`
-        : `In ${uName(u)}, ${N(d)} has to go in ${uName(v)}, so no other square in ${uName(v)} can be ${N(d)}.`;
-      return { text, cells: cs, rm };
+        ? `In ${uName(u)}, ${N(d)} can only go in squares that are inside ${uName(v)}. So ${uName(v)}'s ${N(d)} must be one of those, and no other square in that box can be ${N(d)}.`
+        : `In ${uName(u)}, ${N(d)} can only go in ${uName(v)}. Whichever square it takes, ${uName(v)} gets its ${N(d)} from this box, so no other square in ${uName(v)} can be ${N(d)}.`;
+      return { tech: "pointing", text, cells: cs, rm: take(gone.map(j => [j, 1 << d])) };
     }
   }
-  // Naked pairs: two squares in a unit that can only be the same two numbers.
-  for (const u of TU) for (let a = 0; a < 9; a++) {
-    const m = cand[u.cells[a]]; if (bits(m) !== 2) continue;
-    for (let b = a + 1; b < 9; b++) if (cand[u.cells[b]] === m) {
-      const pair = [u.cells[a], u.cells[b]], gone = u.cells.filter(j => !pair.includes(j) && cand[j] & m);
-      if (!gone.length) continue;
-      for (const j of gone) cand[j] &= ~m;
-      const [x, y] = digitsOf(m);
-      return { text: `${cName(pair[0])} and ${cName(pair[1])} can only be ${N(x)} or ${N(y)}, so no other square in ${uName(u)} can be ${N(x)} or ${N(y)}.`, cells: pair, rm: gone.map(j => [j, m]) };
+
+  const naked = (n, name) => {
+    for (const u of TU) {
+      const open = u.cells.filter(i => cand[i] && bits(cand[i]) <= n);
+      for (const set of combos(open, n)) {
+        const m = set.reduce((a, i) => a | cand[i], 0); if (bits(m) !== n) continue;
+        const gone = u.cells.filter(j => !set.includes(j) && cand[j] & m).map(j => [j, m]);
+        if (!gone.length) continue;
+        const ds = digitsOf(m).map(N);
+        const text = n === 2
+          ? `${cap(cList(set))} can each only be ${orList(ds)}. One of them is ${ds[0]} and the other is ${ds[1]}, so no other square in ${uName(u)} can be ${orList(ds)}.`
+          : `Between them, ${cList(set)} can only be ${orList(ds)}. Three squares, three numbers: those squares use up all three, so no other square in ${uName(u)} can be ${orList(ds)}.`;
+        return { tech: name, text, cells: set, rm: take(gone) };
+      }
     }
+    return null;
+  };
+
+  const hidden = (n, name) => {
+    for (const u of TU) {
+      const ds = [], spots = {};
+      for (let d = 1; d <= 9; d++) {
+        const s = u.cells.filter(i => cand[i] & (1 << d));
+        if (s.length >= 2 && s.length <= n) { ds.push(d); spots[d] = s; }
+      }
+      for (const set of combos(ds, n)) {
+        const where = [...new Set(set.flatMap(d => spots[d]))].sort((a, b) => a - b); if (where.length !== n) continue;
+        const m = set.reduce((a, d) => a | (1 << d), 0);
+        const gone = where.filter(j => cand[j] & ~m).map(j => [j, cand[j] & ~m]);
+        if (!gone.length) continue;
+        const dn = set.map(N);
+        const text = `In ${uName(u)}, ${andList(dn)} can only go in ${cList(where)}. Those ${n === 2 ? "two" : "three"} squares must hold ${n === 2 ? "both" : "all three"}, so they can't be anything else.`;
+        return { tech: name, text, cells: where, rm: take(gone) };
+      }
+    }
+    return null;
+  };
+
+  // X-wing (2 lines) and swordfish (3 lines): a number boxed into the same columns across several rows, or the reverse.
+  const fish = (n, name) => {
+    for (let d = 1; d <= 9; d++) for (const [base, cover] of [["row", "column"], ["column", "row"]]) {
+      const lines = TU.filter(u => u.kind === base).map(u => ({ u, s: u.cells.filter(i => cand[i] & (1 << d)) }))
+        .filter(x => x.s.length >= 2 && x.s.length <= n);
+      const at = i => base === "row" ? col(i) : row(i);
+      for (const set of combos(lines, n)) {
+        const cross = [...new Set(set.flatMap(x => x.s.map(at)))].sort((a, b) => a - b); if (cross.length !== n) continue;
+        const inBase = new Set(set.flatMap(x => x.u.cells));
+        const gone = [];
+        for (const k of cross) for (const j of TU.find(v => v.kind === cover && v.k === k).cells)
+          if (!inBase.has(j) && cand[j] & (1 << d)) gone.push([j, 1 << d]);
+        if (!gone.length) continue;
+        const bs = `${base}s ${andList(set.map(x => x.u.k + 1))}`, cs = `${cover}s ${andList(cross.map(k => k + 1))}`;
+        const text = `In ${bs}, ${N(d)} can only go in ${cs}. Each of those ${base}s needs a ${N(d)}, and no two can share a ${cover}, so they take the ${N(d)} for each of ${cs}. No other square in those ${cover}s can be ${N(d)}.`;
+        return { tech: name, text, cells: set.flatMap(x => x.s), rm: take(gone) };
+      }
+    }
+    return null;
+  };
+
+  // XY-wing: a two-option square whose two "wings" each share one option with it and have the same third number.
+  const xyWing = () => {
+    for (let p = 0; p < 81; p++) {
+      if (bits(cand[p]) !== 2) continue;
+      const [x, y] = digitsOf(cand[p]);
+      const wings = PEERS[p].filter(j => bits(cand[j]) === 2 && bits(cand[j] & cand[p]) === 1);
+      for (const a of wings) for (const b of wings) {
+        if (a >= b || !(cand[a] & (1 << x)) === !(cand[b] & (1 << x))) continue;
+        const z = cand[a] & ~cand[p]; if (z !== (cand[b] & ~cand[p])) continue;
+        const gone = PEERS[a].filter(j => j !== p && j !== b && PEERS[b].includes(j) && cand[j] & z).map(j => [j, z]);
+        if (!gone.length) continue;
+        const [wx, wy] = cand[a] & (1 << x) ? [a, b] : [b, a], zd = N(low(z));
+        const text = `${cap(cName(p))} can only be ${N(x)} or ${N(y)}. If it's ${N(x)}, then ${cName(wx)} must be ${zd}. If it's ${N(y)}, then ${cName(wy)} must be ${zd}. Either way one of those two squares is ${zd}, so any square that shares a row, column or box with both of them (here, ${cList(gone.map(g => g[0]))}) can't be ${zd}.`;
+        return { tech: "XY-wing", text, cells: [p, a, b], rm: take(gone) };
+      }
+    }
+    return null;
+  };
+
+  return naked(2, "naked pair") || hidden(2, "hidden pair") || naked(3, "naked triple") || hidden(3, "hidden triple")
+    || fish(2, "X-wing") || xyWing() || fish(3, "swordfish");
+}
+
+// The basic candidates (what each empty square could be, judging only by placed numbers), minus any eliminations.
+function candsOf(vals, rmList = []) {
+  const cand = new Array(81).fill(0);
+  for (let i = 0; i < 81; i++) if (!vals[i]) { let m = 0x3FE; for (const j of PEERS[i]) if (vals[j]) m &= ~(1 << vals[j]); cand[i] = m; }
+  for (const [j, m] of rmList) if (!vals[j]) cand[j] &= ~m;
+  return cand;
+}
+
+// "What if": place w at i and follow the singles it forces until something breaks. Returns the chain, or null.
+function whatIf(vals, i, w, rmList) {
+  const v = vals.slice(); v[i] = w;
+  const chain = [];
+  for (let n = 0; n < 40; n++) {
+    const cand = candsOf(v, rmList);
+    for (let j = 0; j < 81; j++) if (!v[j] && !cand[j]) return { chain, end: `${cName(j)} would have no number left that fits`, endCells: [j] };
+    for (const u of TU) for (let d = 1; d <= 9; d++) {
+      if (u.cells.some(j => v[j] === d)) continue;
+      if (!u.cells.some(j => cand[j] & (1 << d))) return { chain, end: `there would be nowhere left to put a ${N(d)} in ${uName(u)}`, endCells: u.cells.filter(j => !v[j]) };
+    }
+    const s = findSingle(v, cand); if (!s) return null;
+    v[s.i] = s.d; chain.push(s);
   }
   return null;
 }
 
 function explainStep(vals) {
-  const cand = new Array(81).fill(0);
-  for (let i = 0; i < 81; i++) if (!vals[i]) { let m = 0x3FE; for (const j of PEERS[i]) if (vals[j]) m &= ~(1 << vals[j]); cand[i] = m; }
+  const cand = candsOf(vals);
   const cand0 = cand.slice(), steps = [];
   // Keep only the elimination steps this placement actually depends on.
   const prune = s => {
@@ -934,7 +1046,24 @@ function explainStep(vals) {
     if (!e) break;
     steps.push(e);
   }
-  // Nothing the basic techniques can reach: point at the square with the fewest options.
+  // No pattern left: find a two-option square where one option quickly leads to a contradiction.
+  // First using only the placed numbers (easiest to follow), then with the eliminations found above.
+  for (const useSteps of [false, true]) {
+    if (useSteps && !steps.length) break;
+    const rmList = useSteps ? steps.flatMap(e => e.rm) : [];
+    const c = useSteps ? cand : cand0;
+    let found = null;
+    for (let i = 0; i < 81; i++) {
+      if (vals[i] || bits(c[i]) !== 2) continue;
+      const [x, y] = digitsOf(c[i]);
+      for (const [w, d] of [[x, y], [y, x]]) {
+        const r = whatIf(vals, i, w, rmList);
+        if (r && (!found || r.chain.length < found.chain.length)) found = { type: "whatif", i, d, wrong: w, ...r, steps: useSteps ? steps.slice() : [] };
+      }
+    }
+    if (found) return found;
+  }
+  // Still nothing: point at the square with the fewest options.
   let best = -1;
   for (let i = 0; i < 81; i++) if (!vals[i] && (best < 0 || bits(cand[i]) < bits(cand[best]))) best = i;
   return best < 0 ? null : { type: "advanced", i: best, opts: digitsOf(cand[best]) };
@@ -974,20 +1103,36 @@ function buildTeach() {
     main = s.steps.length
       ? `Now ${cName(t)} has only one number left: ${N(d)}.`
       : `${cName(t)} can only be ${N(d)}. Its row, column and box already contain ${andList(others.map(N))}.`;
+  } else if (s.type === "whatif") {
+    s.endCells.forEach(i => unit.add(i));
+    s.chain.forEach(c => src.add(c.i));
+    const say = c => c.type === "hidden"
+      ? `${N(c.d)} would have only one spot left in ${uName(c.u)}: ${cName(c.i)}`
+      : `${cName(c.i)} would have to be ${N(c.d)}`;
+    let links = s.chain.map(say);
+    if (links.length > 7) links = [...links.slice(0, 5), `…${links.length - 5} more numbers would be forced the same way…`];
+    links.push(`${links.length ? "and then " : ""}${s.end}`);
+    main = `<p>No pattern works here, so test one option and see if it breaks. That's not guessing: if an option leads to something impossible, it can't be right.</p>`
+      + `<p>${cap(cName(t))} can only be ${N(s.wrong)} or ${N(d)}${s.steps.length ? " (after the steps above)" : ""}. Suppose it were ${N(s.wrong)}. Then:</p>`
+      + `<ol>${links.map(l => `<li>${cap(l)}.</li>`).join("")}</ol>`
+      + `<p>That's impossible, so ${cName(t)} must be ${N(d)}. Pencil marks (Notes) make chains like this much easier to follow.</p>`;
   } else {
     PEERS[t].forEach(i => unit.add(i));
     return { t, d, fix: false, unit, src, kind: "Tough spot",
-      html: `<p>There's no simple step left here; this puzzle needs a more advanced technique. The square with the fewest options is ${cName(t)}, which could be ${andList(s.opts.map(N)).replace(" and ", " or ")}. It's ${N(d)}.</p>` };
+      html: `<p>None of the techniques this hint knows can crack this spot yet. The square with the fewest options is ${cName(t)}, which could be ${orList(s.opts.map(N))}. Try pencilling in notes for its row, column and box to look for a pattern. The answer is ${N(d)}.</p>` };
   }
   let html = "";
   if (s.steps.length) {
-    const shown = s.steps.slice(0, 3);
+    const shown = s.steps.slice(0, 4);
     for (const e of shown) e.cells.forEach(i => src.add(i));
-    html += `<p>First, rule some numbers out:</p><ol>${shown.map(e => `<li>${cap(e.text)}</li>`).join("")}</ol>`;
-    if (s.steps.length > 3) html += `<p>…and ${s.steps.length - 3} more steps like these.</p>`;
+    html += `<p>First, rule some numbers out:</p><ol>${shown.map(e => `<li><span class="htech">${cap(e.tech)}.</span> ${cap(e.text)}</li>`).join("")}</ol>`;
+    if (s.steps.length > 4) html += `<p>…and ${s.steps.length - 4} more steps like these.</p>`;
   }
-  html += `<p>${cap(main)}</p>`;
-  const kind = s.steps.length ? "Hint · rule out, then place" : s.type === "hidden" ? `Hint · only spot in the ${s.u.kind}` : "Hint · only number left";
+  html += s.type === "whatif" ? main : `<p>${cap(main)}</p>`;
+  const hardest = s.steps.reduce((a, e) => Math.max(a, TECH.indexOf(e.tech)), -1);
+  const kind = s.type === "whatif" ? "Hint · what if…"
+    : s.steps.length ? `Hint · ${TECH[hardest]}, then place`
+    : s.type === "hidden" ? `Hint · only spot in the ${s.u.kind}` : "Hint · only number left";
   return { t, d, fix: false, unit, src, kind, html };
 }
 
